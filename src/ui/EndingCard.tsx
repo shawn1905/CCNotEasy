@@ -1,7 +1,6 @@
 import { useState } from 'react'
 import { evalCondition } from '../core/eval.ts'
 import type { ChapterBundle, SaveState, SceneNode } from '../core/schema.ts'
-import { exportEndingCarryover } from '../core/storage.ts'
 import { audioEngine } from './audioEngine.ts'
 
 interface EndingCardProps {
@@ -62,7 +61,6 @@ export function EndingCard({ bundle, save, node, onAudioSync, onReplay, onJumpAc
   const end = node.ending
   const [eggSpeed, setEggSpeed] = useState(1)
   const [copiedPrompt, setCopiedPrompt] = useState(false)
-  const [copiedCarry, setCopiedCarry] = useState(false)
 
   const diag = buildLocalDiagnosis(save, end?.isCollapse)
   const llmPrompt = buildLlmPrompt(bundle, save, node)
@@ -79,17 +77,6 @@ export function EndingCard({ bundle, save, node, onAudioSync, onReplay, onJumpAc
       void navigator.clipboard.writeText(llmPrompt).then(() => {
         setCopiedPrompt(true)
         setTimeout(() => setCopiedPrompt(false), 2400)
-      })
-    }
-  }
-
-  function handleExportCarryover() {
-    audioEngine.playExpose()
-    const payload = JSON.stringify(exportEndingCarryover(bundle, save), null, 2)
-    if (navigator.clipboard?.writeText) {
-      void navigator.clipboard.writeText(payload).then(() => {
-        setCopiedCarry(true)
-        setTimeout(() => setCopiedCarry(false), 2400)
       })
     }
   }
@@ -275,14 +262,6 @@ export function EndingCard({ bundle, save, node, onAudioSync, onReplay, onJumpAc
             ))}
           </div>
         )}
-
-        <button
-          type="button"
-          className="cc-btn-secondary"
-          onClick={handleExportCarryover}
-        >
-          {copiedCarry ? '已复制跨章继承 JSON（EndingCarryover）' : '导出本局跨章继承包 JSON（续写接口）'}
-        </button>
       </div>
     </div>
   )

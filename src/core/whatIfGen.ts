@@ -37,7 +37,7 @@ export const BUILTIN_PROXY_URL = 'https://eleven-experiment-sphere-yang.trycloud
 export const DEFAULT_LLM_CONFIG: LlmConfig = {
   baseUrl: BUILTIN_PROXY_URL,
   apiKey: '',
-  model: 'glm-5.3-flash',
+  model: 'stealth/tinsel-alpha',
 }
 
 export function isKeylessProxyUrl(url: string): boolean {
@@ -62,7 +62,11 @@ export function loadLlmConfig(): LlmConfig {
         : savedUrl || BUILTIN_PROXY_URL
     const savedModel = parsed.model?.trim() || ''
     const upgradedModel =
-      !key && (!savedModel || savedModel === 'deepseek-chat' || savedModel === 'deepseek-v4.1-flash')
+      !key &&
+      (!savedModel ||
+        savedModel === 'deepseek-chat' ||
+        savedModel === 'deepseek-v4.1-flash' ||
+        savedModel === 'glm-5.3-flash')
         ? DEFAULT_LLM_CONFIG.model
         : savedModel || DEFAULT_LLM_CONFIG.model
     return {
