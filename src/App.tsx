@@ -1,7 +1,9 @@
 import { useEffect, useRef, useState } from 'react'
+import { COLLECTIBLE_CARDS, type CollectibleCard } from './content/cards.ts'
 import { GUANDU_7D_PACK } from './content/desk/guandu7d.ts'
 import { JIANGLING_10D_PACK } from './content/desk/jiangling10d.ts'
 import { CHAPTER_REGISTRY } from './content/registry.ts'
+import { evaluateEndingCardUnlocks, loadCardVault, type CardVaultState } from './core/cardStore.ts'
 import { loadDeskBest } from './core/deskEngine.ts'
 import {
   createInitialSave,
@@ -32,6 +34,7 @@ import {
   saveCuratedBranch,
 } from './core/whatIfGen.ts'
 import type { CuratedBranch, LlmConfig, WhatIfStepMeta, WhatIfStyle } from './core/whatIfGen.ts'
+import { CardGalleryModal } from './ui/CardGalleryModal.tsx'
 import { CounterCaseCard } from './ui/CounterCaseCard.tsx'
 import { DeskMode } from './ui/DeskMode.tsx'
 import { DualHud } from './ui/DualHud.tsx'
@@ -85,8 +88,13 @@ export default function App() {
   const [whatIfSaved, setWhatIfSaved] = useState(false)
   const [whatIfExported, setWhatIfExported] = useState(false)
   const [usedTactics, setUsedTactics] = useState<string[]>([])
+  const [cardVault, setCardVault] = useState<CardVaultState>(() => loadCardVault())
+  const [galleryOpen, setGalleryOpen] = useState(false)
+  const [galleryInspectId, setGalleryInspectId] = useState<string | null>(null)
+  const [newlyUnlockedCards, setNewlyUnlockedCards] = useState<CollectibleCard[]>([])
 
   const streamRef = useRef<HTMLElement | null>(null)
+  const lastEvalEndingKeyRef = useRef<string>('')
 
   // 1. Lazy-load selected chapter whenever selectedChapterId changes
   useEffect(() => {
@@ -123,6 +131,27 @@ export default function App() {
   useEffect(() => {
     if (currentMood) audioEngine.setMood(currentMood)
   }, [currentMood])
+
+  // 4. Evaluate collectible card unlocks whenever an ending is reached
+  useEffect(() => {
+    if (screen !== 'story_play' || !bundle || !save) return
+    if (!save.finished) {
+      if (newlyUnlockedCards.length > 0) setNewlyUnlockedCards([])
+      lastEvalEndingKeyRef.current = ''
+      return
+    }
+    const endingNode = bundle.nodes[save.nodeId]
+    if (!endingNode?.ending) return
+    const key = `${bundle.id}:${save.nodeId}:${save.choiceLog.length}`
+    if (lastEvalEndingKeyRef.current === key) return
+    lastEvalEndingKeyRef.current = key
+    const { vault, newlyUnlocked } = evaluateEndingCardUnlocks(bundle, save, endingNode)
+    setCardVault(vault)
+    setNewlyUnlockedCards(newlyUnlocked)
+    if (newlyUnlocked.length > 0) {
+      audioEngine.playStamp(false)
+    }
+  }, [screen, bundle, save, newlyUnlockedCards.length])
 
   const selectedDeskPack = DESK_PACKS.find((p) => p.id === selectedDeskId) ?? DESK_PACKS[0]!
 
@@ -596,6 +625,26 @@ export default function App() {
                 </div>
                 <div className="cc-mode-meta">江陵十日（标准） · 官渡七日（高压） · 支持无尽镇守</div>
               </button>
+
+              <button
+                type="button"
+                className="cc-mode-card is-gallery"
+                onClick={() => {
+                  audioEngine.playExpose()
+                  setGalleryInspectId(null)
+                  setGalleryOpen(true)
+                }}
+              >
+                <div className="cc-mode-head">
+                  <strong>建安画阁 · 古绢藏卡</strong>
+                  <span className="cc-mode-badge">
+                    已藏 {Object.keys(cardVault.unlocked).length} / {COLLECTIBLE_CARDS.length}
+                  </span>
+                </div>
+                <div className="cc-mode-desc">
+                  通关篇章、拆穿暗账或动用曹氏脏招，解锁神品 / 妙品 / 能品古绢画卷，翻面细读《三国志》裴注原话。
+                </div>
+              </button>
             </div>
 
             <div className="cc-splash-foot">
@@ -1035,6 +1084,51 @@ export default function App() {
           </div>
         )}
 
+        {save.finished && newlyUnlockedCards.length > 0 && (
+          <div className="cc-unlock-banner" role="region" aria-label="新收古绢画卷">
+            <div className="cc-unlock-head">
+              <span className="cc-unlock-kicker">
+                ✦ 展卷落印 · 新收 {newlyUnlockedCards.length} 卷古绢入阁
+              </span>
+              <button
+                type="button"
+                className="cc-back-link"
+                onClick={() => {
+                  audioEngine.playExpose()
+                  setGalleryInspectId(newlyUnlockedCards[0]?.id ?? null)
+                  setGalleryOpen(true)
+                }}
+              >
+                入画阁赏鉴 →
+              </button>
+            </div>
+            <div className="cc-unlock-row">
+              {newlyUnlockedCards.map((c) => (
+                <button
+                  key={c.id}
+                  type="button"
+                  className="cc-unlock-chip"
+                  onClick={() => {
+                    audioEngine.playExpose()
+                    setGalleryInspectId(c.id)
+                    setGalleryOpen(true)
+                  }}
+                >
+                  <img src={c.artPath} alt={c.name} className="cc-unlock-thumb" />
+                  <div>
+                    <div style={{ fontSize: 10.5, color: '#e6c278' }}>
+                      {c.tierLabel} · {c.categoryLabel}
+                    </div>
+                    <div style={{ fontSize: 13, fontWeight: 700, color: '#fff4df' }}>
+                      {c.epithet} · {c.name}
+                    </div>
+                  </div>
+                </button>
+              ))}
+            </div>
+          </div>
+        )}
+
         {save.finished && (
           <EndingCard
             bundle={bundle}
@@ -1064,6 +1158,17 @@ export default function App() {
           error={whatIfErr}
           onClose={() => setWhatIfOpen(false)}
           onStart={(style, idea, cfg) => void handleStartWhatIf(style, idea, cfg)}
+        />
+      )}
+
+      {galleryOpen && (
+        <CardGalleryModal
+          vault={cardVault}
+          initialCardId={galleryInspectId}
+          onClose={() => {
+            setGalleryOpen(false)
+            setGalleryInspectId(null)
+          }}
         />
       )}
 
